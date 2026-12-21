@@ -10,6 +10,7 @@ struct Rule: Decodable {
 struct Config: Decodable {
     let defaultBrowser: String
     let rules: [Rule]
+    var openClipboardOnLaunch: Bool? = nil
 }
 
 struct SourceApp {
@@ -116,10 +117,9 @@ func route(_ url: URL, from source: SourceApp?, config: Config) -> (browser: Str
 
 // Always opens with an explicit app. A plain NSWorkspace.open(url) would hand the
 // link straight back to this router once it is the default browser, and loop.
-func openLink(_ url: URL, from source: SourceApp?) {
-    let config = loadConfig()
+func openLink(_ url: URL, from source: SourceApp?, origin: String? = nil, config: Config = loadConfig()) {
     let decision = route(url, from: source, config: config)
-    let summary = "\(source?.label ?? "unknown") \(url.host ?? url.lastPathComponent) [\(decision.reason)]"
+    let summary = "\(origin ?? source?.label ?? "unknown") \(url.host ?? url.lastPathComponent) [\(decision.reason)]"
 
     let workspace = NSWorkspace.shared
     let candidates: [String] = [decision.browser, config.defaultBrowser]
@@ -136,6 +136,30 @@ func openLink(_ url: URL, from source: SourceApp?) {
     }
 }
 
+// Only http(s): anything else on the clipboard (file paths, plain text) is ignored.
+func clipboardLink() -> URL? {
+    let pasteboard = NSPasteboard.general
+    let text = pasteboard.string(forType: .URL) ?? pasteboard.string(forType: .string)
+    guard let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines),
+          !trimmed.contains(where: \.isWhitespace),
+          let url = URL(string: trimmed),
+          ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+          url.host?.isEmpty == false else { return nil }
+    return url
+}
+
+// Opening the app by hand (Finder, Spotlight, Dock) routes the link on the clipboard.
+func openClipboardLink() {
+    let config = loadConfig()
+    guard config.openClipboardOnLaunch ?? true else { return }
+    guard let url = clipboardLink() else {
+        log("clipboard: no link")
+        NSSound.beep()
+        return
+    }
+    openLink(url, from: nil, origin: "clipboard", config: config)
+}
+
 final class Router: NSObject, NSApplicationDelegate {
     // Must be installed before launch finishes, or the link that launched the app is lost.
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -145,6 +169,19 @@ final class Router: NSObject, NSApplicationDelegate {
             forEventClass: AEEventClass(kInternetEventClass),
             andEventID: AEEventID(kAEGetURL)
         )
+    }
+
+    // macOS marks a launch to open a link as non-default, and delivers the link before this.
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool == true {
+            openClipboardLink()
+        }
+    }
+
+    // Opened by hand again while already running in the background.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openClipboardLink()
+        return false
     }
 
     @objc func handleGetURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {

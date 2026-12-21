@@ -21,6 +21,7 @@ Then pick **Unique Router Link** in System Settings → Desktop & Dock → Defau
 ```json
 {
   "defaultBrowser": "com.google.Chrome",
+  "openClipboardOnLaunch": true,
   "rules": [
     {
       "browser": "net.imput.helium",
@@ -37,6 +38,10 @@ Then pick **Unique Router Link** in System Settings → Desktop & Dock → Defau
 - `sourceApps` matches the app the link was clicked in, by bundle ID or name.
 - The first matching rule wins; links that match nothing go to `defaultBrowser`.
 - If the file is missing or invalid, every link goes to Chrome and the error is logged.
+
+## Clipboard links
+
+Opening the app yourself (Finder, Spotlight, Dock, `open -a`) with no link routes the link on the clipboard through the same rules, as if you had clicked it. It must be a plain `http(s)` URL; if the clipboard holds anything else you hear a beep. Set `"openClipboardOnLaunch": false` to turn this off (it defaults to on).
 
 ## Debugging
 

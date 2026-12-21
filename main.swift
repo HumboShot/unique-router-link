@@ -99,7 +99,7 @@ func sourceMatches(_ source: SourceApp?, _ pattern: String) -> Bool {
 }
 
 // First matching rule wins. Within a rule, any one match is enough.
-func route(_ url: URL, from source: SourceApp?, config: Config) -> (browser: String, reason: String) {
+func matchRule(_ url: URL, from source: SourceApp?, config: Config) -> (browser: String, reason: String)? {
     let host = url.host?.lowercased() ?? ""
     for rule in config.rules {
         if let hit = rule.sourceApps?.first(where: { sourceMatches(source, $0) }) {
@@ -112,7 +112,35 @@ func route(_ url: URL, from source: SourceApp?, config: Config) -> (browser: Str
             return (rule.browser, "host \(hit)")
         }
     }
-    return (config.defaultBrowser, "default")
+    return nil
+}
+
+// Microsoft Safe Links (Teams, Outlook) wrap every link in a redirect page on their own host.
+let safeLinksHosts = ["teams.public.onecdn.static.microsoft", "statics.teams.cdn.office.net", "safelinks.protection.outlook.com"]
+
+// The real destination of a Safe Links wrapper, carried in its url= parameter.
+func unwrapSafeLink(_ url: URL) -> URL? {
+    guard let host = url.host?.lowercased(), safeLinksHosts.contains(where: { hostMatches(host, $0) }),
+          let value = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+              .queryItems?.first(where: { $0.name.lowercased() == "url" })?.value,
+          let inner = URL(string: value),
+          ["http", "https"].contains(inner.scheme?.lowercased() ?? "") else { return nil }
+    return inner
+}
+
+// A wrapped link is routed by its real destination when a rule matches that, and by the
+// wrapper otherwise. The wrapper itself is what gets opened, so the Safe Links check still runs.
+func route(_ url: URL, from source: SourceApp?, config: Config) -> (browser: String, reason: String) {
+    if let host = url.host?.lowercased(), safeLinksHosts.contains(where: { hostMatches(host, $0) }),
+       unwrapSafeLink(url) == nil {
+        // Parameter names only, never values, to show what the wrapper looks like.
+        let names = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.map(\.name) ?? []
+        log("safelink not unwrapped, params: \(names)")
+    }
+    if let inner = unwrapSafeLink(url), let decision = matchRule(inner, from: source, config: config) {
+        return (decision.browser, "\(decision.reason) via \(inner.host ?? "safelink")")
+    }
+    return matchRule(url, from: source, config: config) ?? (config.defaultBrowser, "default")
 }
 
 // Always opens with an explicit app. A plain NSWorkspace.open(url) would hand the

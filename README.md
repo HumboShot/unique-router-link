@@ -37,6 +37,7 @@ Then pick **Unique Router Link** in System Settings → Desktop & Dock → Defau
 - `urlPrefixes` matches host + path at a path boundary (`github.com/acme` doesn't match `github.com/acme-other`). Use it for shared sites.
 - `sourceApps` matches the app the link was clicked in, by bundle ID or name.
 - The first matching rule wins; links that match nothing go to `defaultBrowser`.
+- Microsoft Safe Links wrappers (Teams, Outlook) are routed by the real link inside them when a rule matches it, and by the wrapper host otherwise. The wrapper is still what opens, so the Safe Links check runs.
 - If the file is missing or invalid, every link goes to Chrome and the error is logged.
 
 ## Clipboard links
